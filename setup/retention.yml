@@ -1,0 +1,27 @@
+name: Retention cleanup
+
+# 매일 00:10 (한국시간) 보관 기간이 지난 영수증을 월 요약으로 정리합니다.
+on:
+  schedule:
+    - cron: '10 15 * * *'   # UTC 15:10 = KST 00:10
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true 이면 삭제하지 않고 대상만 계산합니다'
+        default: 'true'
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call retention-cleanup
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DRY: ${{ github.event.inputs.dry_run == 'true' }}   # 예약 실행이면 false
+        run: |
+          curl -fsS -X POST "$SUPABASE_URL/functions/v1/retention-cleanup" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: $CRON_SECRET" \
+            -d "{\"dry_run\": $DRY}" \
+          | jq '{dry_run, cutoff, users, receipts_removed, images_removed, failed: (.failed | length)}'

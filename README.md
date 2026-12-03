@@ -47,6 +47,10 @@
 
 숨김 폴더(`.github`)는 끌어다 놓기가 불안정해서 웹에서 직접 만듭니다.
 
+> 이 압축 파일에는 **이미 `.github/workflows/deploy.yml` 과 `.github/workflows/keepalive.yml` 이 들어 있습니다.**
+> 숨김 폴더까지 함께 올라갔다면 이 단계는 건너뛰세요. (예전에 `.github/workflows/.github/workflows/` 처럼
+> 폴더가 한 번 더 겹쳐 들어간 경우가 있는데, 그러면 워크플로가 실행되지 않습니다. 그때는 겹친 폴더를 지우고 아래 방법으로 다시 만드세요.)
+
 1. 저장소 화면에서 **Add file → Create new file**.
 2. 파일 이름 칸에 `.github/workflows/deploy.yml` 을 입력합니다. (슬래시 `/` 를 치면 폴더가 자동으로 만들어져요)
 3. 올려 둔 `setup/deploy.yml` 의 내용을 **전부 복사해서** 붙여넣고 **Commit changes**.
@@ -112,6 +116,35 @@
 4. **AI 코치** 에 "이번 달 소비를 요약해 줘" 를 질문해 봅니다.
 5. 영수증 10장 정도로 인식 정확도를 점검하세요. 잘 안 읽히는 경우의 화면(노란색 "확인 필요")도 영상에 담으면 좋아요.
 
+### 11단계(추가). 계정 관리·개인정보 최소화 적용하기
+
+이미 코드에는 반영되어 있고, **Supabase 대시보드에서 사람이 직접 해야 하는 설정**만 남아 있습니다.
+
+**A. 비밀번호 찾기·변경 (계정 관리 강화)**
+
+1. **Authentication → URL Configuration**
+   - **Site URL**: `https://dada-hvac.github.io/saejong/`
+   - **Redirect URLs** 에 `https://dada-hvac.github.io/saejong/` 추가 (로컬 테스트용 `http://localhost:5173/` 선택)
+2. **Authentication → Emails → SMTP Settings** 에서 **Custom SMTP** 켜기
+   - Supabase 기본 메일 서버는 프로젝트 팀원 주소로만 발송됩니다. 일반 사용자에게 재설정 메일을 보내려면 외부 SMTP(예: Brevo, Resend)가 필요합니다.
+   - 설정 전에는 "비밀번호를 잊으셨나요?" 를 눌러도 오류 문구만 뜨고 앱은 정상 동작합니다.
+3. **Confirm email 은 지금처럼 꺼 두세요.** (심사위원이 바로 가입할 수 있어야 합니다)
+
+**B. 월 요약 + 자동 삭제 (개인정보 최소화)**
+
+1. **SQL Editor** 에서 `supabase/schema_v2_retention.sql` 을 붙여넣고 **Run** → Table Editor 에 `monthly_summaries` 확인
+2. **Edge Functions** 에서 이름 **`retention-cleanup`** 으로 `supabase/functions/retention-cleanup/index.ts` 를 Deploy
+   - 이 함수만 **Verify JWT 를 끕니다.** (사용자 로그인이 아니라 비밀 헤더로 보호합니다. `analyze-receipt`, `coach` 는 켜 둔 그대로)
+3. **비밀값 `CRON_SECRET`** 을 32자 이상 무작위 문자열로 만들어 두 곳에 **똑같이** 넣습니다.
+   - Supabase → Edge Functions → **Secrets**
+   - GitHub → Settings → Secrets and variables → Actions → **Secrets** 탭 (※ `VITE_*` 는 기존처럼 Variables 탭)
+4. `.github/workflows/retention.yml` 을 만듭니다. (압축 파일의 `setup/retention.yml` 내용을 붙여넣기)
+5. **dry-run 먼저**: Actions → **Retention cleanup** → **Run workflow** → `dry_run = true` → 로그에서 `receipts_removed` 와 `failed: 0` 확인
+6. 테스트 계정으로 `보관 기준일 이전 날짜`(예: 2026-09-01 이전)의 영수증을 저장한 뒤, 함수를 `{"dry_run": false, "only_user_id": "<테스트 계정 UUID>"}` 로 한 번만 호출해 실삭제가 정상인지 확인하세요.
+
+> 자동 정리는 **매일 00:10(KST)** 에 돌지만 실제로 지우는 대상은 **월 단위**로만 바뀝니다.
+> 보관 기준은 **이번 달 + 이전 3개월**이고, 삭제 **1개월 전부터** 앱 상단에 안내 배너가 뜨며, 남는 것은 월 요약(건수·총액·카테고리 합계·상위 매장/품목)입니다.
+
 ---
 
 ## 문제 해결
@@ -134,6 +167,7 @@
 - 이미지는 비공개 저장소에 저장되고, 열람 시 1시간짜리 임시 주소를 사용합니다.
 - API 키는 서버(Supabase Edge Function의 Secrets)에만 있고 브라우저 코드에는 없습니다.
 - 사용자는 언제든 기록·이미지를 삭제할 수 있습니다. ("지출 내역" 화면 아래 "데이터 관리")
+- 상세 영수증·이미지는 최근 4개월(이번 달 포함) 보관 후 **월 요약만 남기고 자동 삭제**됩니다. 삭제 1개월 전부터 앱 상단에서 미리 안내합니다. ("내 데이터 전체 삭제" 시 월 요약도 함께 삭제됩니다.)
 - **한계**: 무료 Gemini API 사용 시 입력 데이터가 Google 서비스 개선에 사용될 수 있습니다. 그래서 개인정보가 보이는 영수증은 가려서 올리도록 안내하고 있고, 실서비스에서는 유료 티어로 전환해 해소할 계획입니다.
 
 ## 로컬에서 실행해 보고 싶다면 (선택, 필수 아님)

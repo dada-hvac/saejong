@@ -21,6 +21,7 @@ const SYSTEM = `너는 '영수증AI'의 소비 코치야. 사용자의 질문에
 - 금액을 직접 계산하지 말고 DATA에 있는 값을 그대로 인용해. 절약 금액을 말할 때는 계산식을 함께 보여 주고 '추정'이라고 밝혀.
 - data_notes에 데이터가 부족하다는 내용이 있으면 분석의 한계를 먼저 알려 줘.
 - sample_data_included가 true이면 일부가 체험용 샘플 데이터라고 한 번 언급해 줘.
+- archived_months 는 보관 기간이 지나 상세 내역이 삭제되고 월 요약만 남은 과거 달이야. 이 값만 그대로 인용하고, 세부 품목·개별 영수증은 "삭제되어 알 수 없어요"라고 말해.
 - 투자, 대출, 세금 등 소비 분석을 벗어난 조언은 하지 마.
 - 원화는 "12,300원"처럼 쉼표를 붙여 써.`
 
@@ -98,6 +99,12 @@ Deno.serve(async (req) => {
       return json({ error: '저장된 영수증을 불러오지 못했어요. 로그인을 확인해 주세요.' }, 401)
     }
 
+    const { data: archived } = await supabase
+      .from('monthly_summaries')
+      .select('month, receipt_count, total, by_category')
+      .order('month', { ascending: false })
+      .limit(12)
+
     if (!rows || rows.length === 0) {
       return json({
         answer: '아직 저장된 영수증이 없어서 분석할 수 없어요. 영수증을 올리거나 샘플 데이터로 체험해 보세요.',
@@ -128,6 +135,12 @@ Deno.serve(async (req) => {
         total_won: Number(r.total),
       })),
       sample_data_included: rows.some((r) => r.is_sample),
+      archived_months: (archived ?? []).map((a: any) => ({
+        month: a.month,
+        receipt_count: a.receipt_count,
+        total_won: Number(a.total),
+        by_category: a.by_category,
+      })),
       data_notes: notes,
     }
 

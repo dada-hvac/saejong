@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { CATEGORIES } from '../lib/categories'
 import { won } from '../lib/format'
 import { deleteSample } from '../lib/sample'
+import ArchiveSummary from '../components/ArchiveSummary.jsx'
 
 export default function List() {
   const [rows, setRows] = useState(null)
@@ -13,6 +14,7 @@ export default function List() {
   const [openId, setOpenId] = useState(null)
   const [imgUrls, setImgUrls] = useState({})
   const [editing, setEditing] = useState(null)
+  const [archiveVer, setArchiveVer] = useState(0)
 
   async function load() {
     const { data, error: e } = await supabase
@@ -95,8 +97,10 @@ export default function List() {
     const paths = (rows ?? []).map((r) => r.image_path).filter(Boolean)
     if (paths.length) await supabase.storage.from('receipts').remove(paths)
     const { error: e } = await supabase.from('receipts').delete().not('id', 'is', null)
-    if (e) setError(e.message)
-    else load()
+    if (e) return setError(e.message)
+    await supabase.from('monthly_summaries').delete().not('month', 'is', null) // 요약도 삭제 (오류는 무시)
+    setArchiveVer((v) => v + 1)
+    load()
   }
 
   if (!rows) return <div className="muted">{error || '불러오는 중…'}</div>
@@ -182,6 +186,7 @@ export default function List() {
         </div>
       )}
 
+      <ArchiveSummary key={archiveVer} />
       <div className="card zone">
         <h3>데이터 관리</h3>
         <div className="row">

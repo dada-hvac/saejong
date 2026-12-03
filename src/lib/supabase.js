@@ -1,3 +1,4 @@
+import './recovery' // ← 추가 (반드시 createClient 호출보다 먼저 실행되도록 맨 위)
 import { createClient } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL

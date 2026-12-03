@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom'
 import { supabase, configured } from './lib/supabase'
+import { startedAsRecovery } from './lib/recovery'
 import Login from './pages/Login.jsx'
+import ResetPassword from './pages/ResetPassword.jsx'
+import Account from './pages/Account.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Upload from './pages/Upload.jsx'
 import List from './pages/List.jsx'
 import Coach from './pages/Coach.jsx'
+import RetentionNotice from './components/RetentionNotice.jsx' // ① 적용 시
 
 function SetupNotice() {
   return (
@@ -39,29 +43,39 @@ function Layout({ user, children }) {
         </nav>
         <div className="user">
           <span className="muted small">{user.email}</span>
+          <NavLink className="btn ghost small" to="/account">계정</NavLink>
           <button className="btn ghost small" onClick={() => supabase.auth.signOut()}>
             로그아웃
           </button>
         </div>
       </header>
-      <main className="content">{children}</main>
+      <main className="content">
+        <RetentionNotice />
+        {children}
+      </main>
     </div>
   )
 }
 
 export default function App() {
   const [session, setSession] = useState(undefined)
+  const [recovery, setRecovery] = useState(startedAsRecovery)
 
   useEffect(() => {
     if (!supabase) return undefined
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true)
+      else if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !s)) setRecovery(false)
+      setSession(s)
+    })
     return () => sub.subscription.unsubscribe()
   }, [])
 
   if (!configured) return <SetupNotice />
   if (session === undefined) return <div className="center-screen muted">불러오는 중…</div>
   if (!session) return <Login />
+  if (recovery) return <ResetPassword onDone={() => setRecovery(false)} />
 
   const user = session.user
   return (
@@ -72,6 +86,7 @@ export default function App() {
           <Route path="/upload" element={<Upload user={user} />} />
           <Route path="/list" element={<List user={user} />} />
           <Route path="/coach" element={<Coach />} />
+          <Route path="/account" element={<Account user={user} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

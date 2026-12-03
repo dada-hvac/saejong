@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { CATEGORIES } from '../lib/categories'
 import { prepareImage } from '../lib/image'
 import { errorMessage, won } from '../lib/format'
+import { keepFromDate, RETENTION_MONTHS } from '../lib/retention'
 
 const toNum = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Math.round(Number(v)))
 
@@ -77,6 +78,14 @@ export default function Upload({ user }) {
     const total = toNum(form.total)
     if (total == null || total < 0) return setError('총 결제금액을 입력해 주세요.')
     if (!confirmed) return setError('내용을 확인했다는 체크를 해 주세요.')
+    // 보관 기간이 지난 날짜의 영수증은 곧 상세가 삭제되고 요약에만 반영된다는 점을 알립니다.
+    if (form.purchased_at < keepFromDate()) {
+      const ok = window.confirm(
+        `보관 기간(최근 ${RETENTION_MONTHS + 1}개월)이 지난 날짜의 영수증이에요.\n` +
+          '저장해도 다음 정리 때 월 요약에만 반영되고, 상세 내역과 사진은 삭제돼요. 그래도 저장할까요?'
+      )
+      if (!ok) return
+    }
 
     setStage('saving')
     const path = `${user.id}/${crypto.randomUUID()}.jpg`
@@ -174,6 +183,10 @@ export default function Upload({ user }) {
         <p className="muted small">
           🔒 사진은 AI 글자 인식을 위해 Google Gemini API로 전송돼요. 카드번호·전화번호 등 개인정보는
           가리고 올려 주세요.
+        </p>
+        <p className="muted small">
+          🗓️ 영수증 상세 내역과 사진은 최근 {RETENTION_MONTHS + 1}개월만 보관해요. 이후에는 월 요약만 남기고
+          자동 삭제되며, 삭제 전에 미리 안내해 드려요.
         </p>
       </div>
     )
