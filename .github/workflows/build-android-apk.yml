@@ -1,0 +1,102 @@
+name: Build Android APK
+
+# 만들 때: Actions 탭 → 왼쪽 "Build Android APK" → "Run workflow" 버튼 (workflow_dispatch)
+# 또는 main 브랜치에 앱 코드가 올라올 때마다 자동으로 한 번 만듭니다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'setup/**'
+      - 'supabase/**'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/keepalive.yml'
+      - '.github/workflows/build-android-apk.yml'
+
+# 이 작업은 저장소를 읽기만 합니다. (GitHub Pages 라이브 배포에는 아무것도 하지 않음)
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check that the Capacitor setup files are in the repository
+        id: check
+        run: |
+          if [ -f capacitor.config.json ] \
+            && grep -q '"@capacitor/android"' package.json \
+            && grep -q 'CAPACITOR_BUILD' vite.config.js; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=APK build skipped::capacitor.config.json, package.json, vite.config.js 가 모두 저장소에 올라온 뒤에 APK 를 만들 수 있어요. 지금은 건너뜁니다."
+          fi
+
+      - name: Set up Node.js 20
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java 17
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install npm packages
+        if: steps.check.outputs.ready == 'true'
+        run: npm install
+
+      - name: Build web app for Capacitor (base './')
+        if: steps.check.outputs.ready == 'true'
+        run: CAPACITOR_BUILD=true npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Add Android platform (only when missing)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Add Android permissions (INTERNET, CAMERA) to AndroidManifest.xml
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i 's#</manifest>#    <uses-permission android:name="android.permission.INTERNET" />\n</manifest>#' "$MANIFEST"
+          fi
+          if ! grep -q 'android.permission.CAMERA' "$MANIFEST"; then
+            sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n</manifest>#' "$MANIFEST"
+          fi
+          echo '--- AndroidManifest.xml permissions ---'
+          grep 'uses-permission' "$MANIFEST"
+
+      - name: Sync web files into the Android project
+        if: steps.check.outputs.ready == 'true'
+        run: npx cap sync android
+
+      - name: Build debug APK with Gradle
+        if: steps.check.outputs.ready == 'true'
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload the APK artifact
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: receipt-mate-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
